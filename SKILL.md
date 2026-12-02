@@ -28,7 +28,7 @@ all                      # 依次 download -> publish -> check, 任一步失败�
 
 - `--data-root PATH`: 数据根; 未给时读环境变量 `MIKO_GIS_DATA_ROOT`, 再缺省用
   `~/miko_skill_gisdata/data`.
-- `--group {all,america_army,myanmar,ussr,ukraine,volga}`: 只处理一个区域; `publish` 接受但
+- `--group {all,america_army,myanmar,ukraine,ussr,volga,chuandong}`: 只处理一个区域; `publish` 接受但
   忽略它, 清单总是整份生成.
 - `download` 追加: `--region {all,myanmar,northern-shan}` 选缅甸 ETOPO 子集; `--stride N`
   覆盖 ETOPO 索引步长; `--force` 重下已存在文件; `--skip-regions` 缅甸跳过掸邦特区/国界;
@@ -88,6 +88,7 @@ URL 模板, 版本, 许可与署名只在 `gis_data.py` 的 `SOURCES` 登记一�
 | `ussr` / 苏联(3 项) | ETOPO 子集 stride 8(`raw/ETOPO_2022_v1_15s_ussr_stride8.nc`), 范围 15~195°E / 20~90°N; NE 10m 国家多边形 + 110m 海岸线. |
 | `ukraine` / 乌克兰(14 项) | ETOPO stride 2; GADM `raw/gadm41_UKR/gadm41_UKR_1.json`; OCHA 压缩包 `raw/2021-hno-gca_ngca.zip` 与解压目录 `raw/ocha_gca_ngca/`; 5 个 NE 10m 层(国家/海岸线/陆上国界/河流/湖泊); 6 份 OSM 原始 JSON: 第聂伯河/梯级水库/德涅斯特河/德左边界/南布格下游/顿河下游. |
 | `volga` / 伏尔加(7 项) | ETOPO stride 2; GADM `raw/gadm41_RUS_1.json`; HydroBASINS eu lev05 的 zip 与解压目录 `raw/hybas_eu_lev05_v1c/`; NE 10m 河流/湖泊/海洋/海岸线. |
+| `chuandong` / 川东平行岭谷(4 项) | ETOPO stride 1(15 弧秒, `raw/ETOPO_2022_v1_15s_chuandong_stride1.nc`, 104.8~110.2°E / 28.5~32.3°N); GADM `raw/gadm41_CHN_1.json`; NE 10m 河流共享层; 涪江/渠江/綦江的 OSM 河道 `raw/osm_chuandong_rivers.json`(Overpass, 按河名与画框 bbox 抓 `waterway=river` 的 way 与 relation). |
 
 - 流域, 行政区, 特区, 国界, 河道等派生 GeoJSON 全部由渲染仓从这些原始文件生成, 本技能不保存.
 - 跨仓约定的数据集 id 与 `dest` 是渲染仓的读取口径, 不要单边改; 要改先两仓对齐.
@@ -124,7 +125,7 @@ URL 模板, 版本, 许可与署名只在 `gis_data.py` 的 `SOURCES` 登记一�
   `version` 为空串时实际版本取 `source.version`; `source` 为 null 表示项目自带数据.
 - `optional=true` 是可选缓存, 缺失不算失败.
 - `publish` 输出必须确定性: 区域按固定顺序(`america_army`, `myanmar`, `ukraine`, `ussr`,
-  `volga`), item 按声明顺序, 固定键序, 无时间戳/绝对路径, 中文不转义, `indent=2` 且结尾
+  `volga`, `chuandong`), item 按声明顺序, 固定键序, 无时间戳/绝对路径, 中文不转义, `indent=2` 且结尾
   一个换行; 同配置同数据重复发布逐字节一致.
 - 不要手改 `manifest.json`; 改字段含义要升 `version` 并同步渲染仓的读取端.
 - `publish` 不检查数据是否就位; 缺什么由 `check` 报.
@@ -150,7 +151,10 @@ URL 模板, 版本, 许可与署名只在 `gis_data.py` 的 `SOURCES` 登记一�
    不符是失败不是警告.
 8. Overpass 只缓存原始响应: 查询体按区域登记, 响应里有 `elements` 才算有效. 缅甸掸邦分 7 组
    下载, 全部组与国界都成功后才写 `.complete` 完整性标记, 就位判定只认这个标记; 缺组时
-   重跑会撤标记并补齐. 公共实例失败按镜像轮换重试, 重新抓要删缓存或 `--force`.
+   重跑会撤标记并补齐. 公共实例失败按镜像轮换重试, 重新抓要删缓存或 `--force`. 查询接口
+   对浏览器 UA 会回 406(overpass-api.de 实测), 所以 POST 只用 `OVERPASS_USER_AGENT`
+   里的工具 UA, 文件下载仍用 `USER_AGENT`; Overpass 响应大且没有断点续传, 失败留下的
+   `.part` 会删掉重来.
 9. 解压属于下载步骤: OCHA 与 HydroBASINS 的 zip 先落 `raw/`, 再解压到 `dest` 目录;
    已解压用 `.unpacked` 标记跳过. HydroBASINS v1c 的 `.sbn`/`.sbx` 与 GDAL 不兼容
    (bbox 过滤会报 `Invalid node descriptor size in .sbn`), 解压后删除. 该 eu 区东界

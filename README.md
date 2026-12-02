@@ -17,7 +17,7 @@ git clone https://github.com/ToyosatomiminoMiko/miko_skill_gisdata.git ~/.dsh/sk
 ## 命令
 
 ```sh
-python3 ~/.dsh/skills/miko-gis-data/gis_data.py check     # 不联网核对 40 项数据是否就位
+python3 ~/.dsh/skills/miko-gis-data/gis_data.py check     # 不联网核对 43 项数据是否就位
 python3 ~/.dsh/skills/miko-gis-data/gis_data.py download  # 预取共享底图 + 下载/解压各区域数据
 python3 ~/.dsh/skills/miko-gis-data/gis_data.py publish   # 重建 <数据根>/manifest.json
 python3 ~/.dsh/skills/miko-gis-data/gis_data.py publish --check   # 只校验清单一致性
@@ -40,5 +40,5 @@ python3 ~/.dsh/skills/miko-gis-data/gis_data.py all       # download -> publish 
 | `references/observations.md` | 偶然观察记录:未验证的发现先放这里,不是规则集 |
 | `LICENSE` | GPL-3.0 |
 
-区域: `america_army`, `myanmar`, `ukraine`, `ussr`, `volga`; 数据源: Natural Earth
+区域: `america_army`, `myanmar`, `ukraine`, `ussr`, `volga`, `chuandong`; 数据源: Natural Earth
 5.1.1, NOAA ETOPO 2022, GADM 4.1, HydroBASINS v1c, OCHA HNO 2021, OpenStreetMap (ODbL).

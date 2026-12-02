@@ -84,6 +84,12 @@ USER_AGENT = (
 )
 
 # Overpass 公共实例: 依次尝试, 前一个 502/超时就换下一个.
+# 查询接口与文件站对 UA 的要求相反: overpass-api.de 会对浏览器 UA 直接回 406 Not
+# Acceptable(实测), 所以 POST 查询单独用工具 UA, 文件下载继续用 USER_AGENT.
+OVERPASS_USER_AGENT = (
+    "miko-gis-data/1.0 (map data download; "
+    "https://www.openstreetmap.org/copyright)"
+)
 OVERPASS_ENDPOINTS = (
     "https://overpass-api.de/api/interpreter",
     "https://overpass.kumi.systems/api/interpreter",
@@ -659,7 +665,15 @@ def post(url: str, body: bytes, dest: Path, *, force: bool = False) -> Path:
     print(f"请求 {dest.name}: {url}")
     try:
         _run(
-            _wget("--post-data", body.decode("ascii"), "-O", str(part), url),
+            _wget(
+                # 后出现的 --user-agent 覆盖 _WGET_OPTIONS 里的浏览器 UA, 见上方常量注释.
+                f"--user-agent={OVERPASS_USER_AGENT}",
+                "--post-data",
+                body.decode("ascii"),
+                "-O",
+                str(part),
+                url,
+            ),
             f"请求 {dest.name}",
         )
         if not part.is_file() or part.stat().st_size == 0:
@@ -1182,6 +1196,72 @@ def _volga(root: Path) -> DatasetSet:
     return dataset_set("伏尔加", root, [etopo, gadm, hybas, *layers])
 
 
+# ---- 川东平行岭谷: ETOPO 15 弧秒 + GADM 中国一级行政区 + 共享河网 ----
+# 画框 105.2~109.8°E / 28.8~32.0°N 是渲染规格; 下载范围四边各外扩, 覆盖兰勃特投影
+# 画框四角(实测投影后画框为 105.12~109.87°E / 28.80~32.00°N).
+CHUANDONG_ETOPO_BBOX = BBox(104.8, 110.2, 28.5, 32.3)
+# 15 弧秒原始步长: 岭谷的条形山脊宽 2~5 km, 30 弧秒会糊成一片; 子集约 1.2 M 点.
+CHUANDONG_ETOPO_STRIDE = 1
+# Natural Earth 10m 河网只有长江/嘉陵江/乌江/沱江, 没有涪江/渠江/綦江; 这三条次级支流
+# 在岭谷里与山脊交叉, 是图面的第二层信息, 用 Overpass 按 name 抓原始河道(way 带完整
+# 几何, 跨出下载范围的河段也保留, 由渲染仓裁到画框). 查询体的 bbox 顺序是 (南,西,北,东),
+# 与 ETOPO 子集同一范围.
+CHUANDONG_OSM_RIVERS = ("涪江", "渠江", "綦江")
+CHUANDONG_OSM_QUERY = (
+    "[out:json][timeout:300];("
+    + "".join(
+        f'{kind}["waterway"="river"]["name"~"^({"|".join(CHUANDONG_OSM_RIVERS)})$"]'
+        f"({CHUANDONG_ETOPO_BBOX.lat_min},{CHUANDONG_ETOPO_BBOX.lon_min},"
+        f"{CHUANDONG_ETOPO_BBOX.lat_max},{CHUANDONG_ETOPO_BBOX.lon_max});"
+        for kind in ("way", "relation")
+    )
+    + ");out geom;"
+)
+
+
+def _chuandong(root: Path) -> DatasetSet:
+    """川东平行岭谷: ETOPO 子集, GADM 中国一级行政区, 共享河网与涪江/渠江/綦江 OSM 河道."""
+    etopo = Dataset(
+        id="etopo-chuandong",
+        kind="file",
+        source_id="etopo-2022",
+        url=erddap_url(
+            "etopo-2022",
+            stride=CHUANDONG_ETOPO_STRIDE,
+            lon_range=(CHUANDONG_ETOPO_BBOX.lon_min, CHUANDONG_ETOPO_BBOX.lon_max),
+            lat_range=(CHUANDONG_ETOPO_BBOX.lat_min, CHUANDONG_ETOPO_BBOX.lat_max),
+        ),
+        dest=f"raw/ETOPO_2022_v1_15s_chuandong_stride{CHUANDONG_ETOPO_STRIDE}.nc",
+        files=("raw/ETOPO_2022_v1_15s_chuandong_stride*.nc",),
+        bbox=CHUANDONG_ETOPO_BBOX,
+        stride=CHUANDONG_ETOPO_STRIDE,
+        note="ETOPO 2022 川东平行岭谷高程(15 弧秒)",
+    )
+    gadm = Dataset(
+        id="gadm41-chn",
+        kind="file",
+        source_id="gadm-4.1",
+        url=gadm_url("CHN"),
+        dest="raw/gadm41_CHN_1.json",
+        note="GADM 4.1 中国一级行政区(原始; 只取四川省与重庆市等与画框相交的省)",
+    )
+    layers = ne_layers(
+        (
+            "ne-rivers-10m",
+            "10m/physical/rivers_lake_centerlines",
+            "Natural Earth 10m 河网(长江干流与嘉陵江/乌江等大江大河)",
+        ),
+    )
+    osm_rivers = Dataset(
+        id="osm-chuandong-rivers",
+        kind="script",
+        source_id="openstreetmap",
+        dest="raw/osm_chuandong_rivers.json",
+        note="涪江/渠江/綦江的 OSM waterway=river 原始几何(Overpass 快照)",
+    )
+    return dataset_set("川东平行岭谷", root, [etopo, gadm, *layers, osm_rivers])
+
+
 # 区域顺序固定(与旧 manifest 的键顺序一致): manifest 的 groups 键序依赖它.
 REGIONS = {
     "america_army": _america_army,
@@ -1189,6 +1269,7 @@ REGIONS = {
     "ukraine": _ukraine,
     "ussr": _ussr,
     "volga": _volga,
+    "chuandong": _chuandong,
 }
 
 
@@ -1707,6 +1788,36 @@ def _download_volga(catalog: DatasetSet, *, force: bool, skip_basin: bool) -> in
     return 0
 
 
+def _download_chuandong(catalog: DatasetSet, *, force: bool) -> int:
+    """川东平行岭谷: ETOPO 子集, GADM 中国一级行政区, 涪江/渠江/綦江 OSM 河道."""
+    print(
+        f"\n[1/3] 下载 ETOPO 2022 川东平行岭谷高程 "
+        f"(stride={CHUANDONG_ETOPO_STRIDE}, 15 弧秒)"
+    )
+    etopo = catalog.get("etopo-chuandong")
+    print(f"  {etopo.url}")
+    fetch_file(etopo.url, catalog.path(etopo), force=force)
+
+    print("\n[2/3] 下载 GADM 4.1 中国一级行政区")
+    gadm = catalog.get("gadm41-chn")
+    fetch_file(gadm.url, catalog.path(gadm), force=force)
+
+    print("\n[3/3] 下载涪江/渠江/綦江的 OSM 河道 (Overpass)")
+    _overpass_data(
+        catalog.get("osm-chuandong-rivers"),
+        catalog,
+        CHUANDONG_OSM_QUERY,
+        force=force,
+    )
+
+    failures = sum(1 for line in catalog.check() if line.failed)
+    if failures:
+        print(f"\n警告: 仍有 {failures} 项数据未就位, 可重跑本命令补齐.", file=sys.stderr)
+        return 1
+    print("\n原始数据下载完成.")
+    return 0
+
+
 def _selected(group: str) -> list[str]:
     """把 --group 解析成有序区域名列表."""
     return list(region_names()) if group == "all" else [group]
@@ -1723,6 +1834,8 @@ def _download_group(group: str, args: argparse.Namespace) -> int:
         return _download_ukraine(catalog, force=args.force)
     if group == "volga":
         return _download_volga(catalog, force=args.force, skip_basin=args.skip_basin)
+    if group == "chuandong":
+        return _download_chuandong(catalog, force=args.force)
     # america_army 只有共享 Natural Earth 图层, 由 download 统一预取.
     print(f"{group}: 没有自有数据, 只需共享 Natural Earth 图层(已统一预取).")
     return 0
